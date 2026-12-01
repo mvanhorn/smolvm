@@ -2982,6 +2982,14 @@ fn read_generation_fork_disks(gdir: &Path, snapshot_dir: &Path) -> Result<Option
 /// have succeeded, so the limit only catches a guest whose disk is wedged.
 const SYNC_FORK_SOURCE_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// How long the best-effort guest disk trim and memory compaction may run
+/// before a capture goes on without them.
+///
+/// Unlike `sync`, the agent can kill these, and skipping them only costs host
+/// space. A first boot's `fstrim` discards the whole fresh filesystem, which on
+/// a slow disk backend can take minutes; a pause must not wait on it.
+const TRIM_GUEST_DISKS_TIMEOUT: Duration = Duration::from_secs(20);
+
 /// Keep a source's staged mounts on its branch without their host binding.
 ///
 /// The branch's cloned storage disk already holds the working copies; keeping
@@ -3062,7 +3070,7 @@ pub fn trim_guest_disks(name: &str) {
         ],
         Vec::new(),
         None,
-        Some(SYNC_FORK_SOURCE_TIMEOUT),
+        Some(TRIM_GUEST_DISKS_TIMEOUT),
         None,
     );
 }
@@ -3083,7 +3091,7 @@ pub fn compact_guest_memory(name: &str) {
         ],
         Vec::new(),
         None,
-        Some(SYNC_FORK_SOURCE_TIMEOUT),
+        Some(TRIM_GUEST_DISKS_TIMEOUT),
         None,
     );
 }
@@ -5450,6 +5458,12 @@ tmpfs /tmp tmpfs rw 0 0
             String::from_utf8(output.stdout).unwrap(),
             "/storage\n/oldroot/mnt/overlay\n"
         );
+    }
+
+    #[test]
+    fn trim_guest_disks_timeout_is_bounded_below_sync_timeout() {
+        assert!(super::TRIM_GUEST_DISKS_TIMEOUT <= std::time::Duration::from_secs(30));
+        assert!(super::TRIM_GUEST_DISKS_TIMEOUT < super::SYNC_FORK_SOURCE_TIMEOUT);
     }
 
     #[test]
